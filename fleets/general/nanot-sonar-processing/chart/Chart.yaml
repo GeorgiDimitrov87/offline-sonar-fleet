@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nanot-sonar-processing
+description: Sonar frame processing service for NanoT Sonar Fleet with scalability configuration
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

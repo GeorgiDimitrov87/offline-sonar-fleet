@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonar-ingestion
+  labels:
+    app: sonar-ingestion
+spec:
+  ports:
+  - port: 9091
+    protocol: TCP
+    targetPort: 9091
+    name: metrics
+  selector:
+    app: sonar-ingestion

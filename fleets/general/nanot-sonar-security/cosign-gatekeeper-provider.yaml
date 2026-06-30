@@ -1,0 +1,137 @@
+---
+# Cosign Gatekeeper Provider - Deployment
+# Provides external data to Gatekeeper for Cosign signature verification.
+# When Gatekeeper evaluates the K8sCosignVerification constraint, it calls
+# this provider to check if an image has a valid Cosign signature.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cosign-gatekeeper-provider
+  namespace: gatekeeper-system
+  labels:
+    app: cosign-gatekeeper-provider
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cosign-gatekeeper-provider
+  template:
+    metadata:
+      labels:
+        app: cosign-gatekeeper-provider
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      serviceAccountName: cosign-gatekeeper-provider
+      containers:
+      - name: provider
+        image: ghcr.io/sigstore/cosign-gatekeeper-provider:v0.7.0
+        args:
+        - --tls-cert-file=/certs/tls.crt
+        - --tls-private-key-file=/certs/tls.key
+        ports:
+        - containerPort: 8443
+          name: https
+          protocol: TCP
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8443
+            scheme: HTTPS
+          initialDelaySeconds: 5
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8443
+            scheme: HTTPS
+          initialDelaySeconds: 3
+          periodSeconds: 10
+        volumeMounts:
+        - name: tls-certs
+          mountPath: /certs
+          readOnly: true
+      volumes:
+      - name: tls-certs
+        secret:
+          secretName: cosign-gatekeeper-provider-tls
+---
+# Cosign Gatekeeper Provider - Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: cosign-gatekeeper-provider
+  namespace: gatekeeper-system
+  labels:
+    app: cosign-gatekeeper-provider
+spec:
+  selector:
+    app: cosign-gatekeeper-provider
+  ports:
+  - port: 8443
+    targetPort: 8443
+    protocol: TCP
+    name: https
+---
+# Cosign Gatekeeper Provider - ServiceAccount
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cosign-gatekeeper-provider
+  namespace: gatekeeper-system
+  labels:
+    app: cosign-gatekeeper-provider
+---
+# Cosign Gatekeeper Provider - ClusterRole
+# Allows the provider to get image pull secrets for signature verification
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cosign-gatekeeper-provider
+  labels:
+    app: cosign-gatekeeper-provider
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get"]
+---
+# Cosign Gatekeeper Provider - ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cosign-gatekeeper-provider
+  labels:
+    app: cosign-gatekeeper-provider
+subjects:
+- kind: ServiceAccount
+  name: cosign-gatekeeper-provider
+  namespace: gatekeeper-system
+roleRef:
+  kind: ClusterRole
+  name: cosign-gatekeeper-provider
+  apiGroup: rbac.authorization.k8s.io
+---
+# Gatekeeper Provider resource - registers the cosign provider with Gatekeeper
+apiVersion: externaldata.gatekeeper.sh/v1beta1
+kind: Provider
+metadata:
+  name: cosign-gatekeeper-provider
+spec:
+  url: https://cosign-gatekeeper-provider.gatekeeper-system.svc.cluster.local:8443/validate
+  timeout: 10
+  # Use the CA bundle from the gatekeeper-system namespace
+  caBundle: ""

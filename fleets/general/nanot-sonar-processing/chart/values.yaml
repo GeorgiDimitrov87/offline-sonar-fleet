@@ -1,0 +1,41 @@
+# NanoT Sonar Processing - Helm values
+# Per-cluster overrides can be set via Fleet targetCustomizations
+
+image:
+  repository: ghcr.io/georgidimitrov87/sonar-processing
+  tag: latest
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+processing:
+  # Maximum number of metrics to buffer when the time-series store is unavailable
+  bufferLimit: 10000
+  # Port for health checks and Prometheus metrics
+  metricsPort: 9092
+
+mqtt:
+  # Credentials injected from sealed secret
+  secretName: mqtt-credentials
+
+imagePullSecrets:
+  - name: ghcr-pull-token
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+containerSecurityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL

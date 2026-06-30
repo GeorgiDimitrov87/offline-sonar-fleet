@@ -1,0 +1,41 @@
+syntax = "proto3";
+package nanot.sonar.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum SonarType {
+  SONAR_TYPE_UNSPECIFIED = 0;
+  SONAR_TYPE_MSIS = 1;
+  SONAR_TYPE_FLS = 2;
+}
+
+message SonarFrame {
+  // Device identification
+  string device_id = 1;
+  google.protobuf.Timestamp acquisition_time = 2;
+
+  // Sonar configuration at acquisition time
+  SonarType sonar_type = 3;
+  float range_m = 4;
+  float gain = 5;
+  int32 beam_count = 6;
+
+  // Beam data
+  repeated BeamData beams = 7;
+
+  // MSIS-specific: which angular step completed this frame
+  int32 angular_step = 8;
+}
+
+message BeamData {
+  int32 beam_index = 1;
+  float bearing_deg = 2;
+  repeated float intensities = 3;  // Sample intensities along the beam
+}
+
+message TelemetryEnvelope {
+  // Wraps frame with transport metadata
+  string topic = 1;
+  int64 publish_timestamp_ms = 2;
+  SonarFrame frame = 3;
+}

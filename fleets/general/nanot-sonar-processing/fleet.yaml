@@ -1,0 +1,43 @@
+defaultNamespace: nanot-sonar
+
+helm:
+  releaseName: nanot-sonar-processing
+  chart: ./chart
+  values:
+    replicas: 1
+    processing:
+      bufferLimit: 10000
+
+targetCustomizations:
+- name: edge-high-density
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/density: "high"
+  helm:
+    values:
+      replicas: 3
+      processing:
+        bufferLimit: 50000
+      resources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: 1000m
+          memory: 512Mi
+- name: edge-low-power
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/density: "low"
+  helm:
+    values:
+      replicas: 1
+      processing:
+        bufferLimit: 5000
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi

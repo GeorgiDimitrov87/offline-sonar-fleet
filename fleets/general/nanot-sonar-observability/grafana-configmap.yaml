@@ -1,0 +1,481 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  labels:
+    app: grafana
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: Prometheus
+      type: prometheus
+      access: proxy
+      url: http://prometheus.nanot-sonar.svc.cluster.local:9090
+      isDefault: true
+    - name: VictoriaMetrics
+      type: prometheus
+      access: proxy
+      url: http://victoriametrics.nanot-sonar.svc.cluster.local:8428
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  labels:
+    app: grafana
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+    - name: default
+      orgId: 1
+      folder: NanoT Sonar
+      type: file
+      disableDeletion: false
+      updateIntervalSeconds: 30
+      options:
+        path: /var/lib/grafana/dashboards
+        foldersFromFilesStructure: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-sonar
+  labels:
+    app: grafana
+data:
+  sonar-fleet.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "templating": {
+        "list": [
+          {
+            "name": "cluster",
+            "type": "query",
+            "datasource": "Prometheus",
+            "query": "label_values(processing_frame_rate, cluster)",
+            "refresh": 2,
+            "includeAll": true,
+            "allValue": ".*",
+            "multi": true,
+            "current": {
+              "selected": true,
+              "text": "All",
+              "value": "$__all"
+            },
+            "label": "Cluster"
+          },
+          {
+            "name": "device",
+            "type": "query",
+            "datasource": "Prometheus",
+            "query": "label_values(processing_frame_rate{cluster=~\"$cluster\"}, device_id)",
+            "refresh": 2,
+            "includeAll": true,
+            "allValue": ".*",
+            "multi": true,
+            "current": {
+              "selected": true,
+              "text": "All",
+              "value": "$__all"
+            },
+            "label": "Device"
+          }
+        ]
+      },
+      "panels": [
+        {
+          "title": "Fleet Health",
+          "type": "row",
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "collapsed": false
+        },
+        {
+          "title": "Devices Online",
+          "type": "stat",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "count(processing_frame_rate{cluster=~\"$cluster\"} > 0)",
+              "legendFormat": "Online"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "fixed", "fixedColor": "green" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "value": null, "color": "green" }
+                ]
+              }
+            }
+          },
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"] },
+            "textMode": "value",
+            "colorMode": "background"
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 }
+        },
+        {
+          "title": "Devices Offline",
+          "type": "stat",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "count(processing_frame_rate{cluster=~\"$cluster\"} == 0) OR on() vector(0)",
+              "legendFormat": "Offline"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "fixed", "fixedColor": "red" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "value": null, "color": "green" },
+                  { "value": 1, "color": "red" }
+                ]
+              }
+            }
+          },
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"] },
+            "textMode": "value",
+            "colorMode": "background"
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 }
+        },
+        {
+          "title": "Per-Cluster Deployment Status",
+          "type": "table",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "count by (cluster) (processing_frame_rate{cluster=~\"$cluster\"} > 0)",
+              "legendFormat": "Online",
+              "instant": true,
+              "format": "table",
+              "refId": "A"
+            },
+            {
+              "expr": "count by (cluster) (processing_frame_rate{cluster=~\"$cluster\"} == 0)",
+              "legendFormat": "Offline",
+              "instant": true,
+              "format": "table",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Value #A" },
+                "properties": [{ "id": "displayName", "value": "Online" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Value #B" },
+                "properties": [{ "id": "displayName", "value": "Offline" }]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            }
+          ],
+          "gridPos": { "h": 4, "w": 8, "x": 8, "y": 1 }
+        },
+        {
+          "title": "Ingestion Message Rate",
+          "type": "stat",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "sum(rate(ingestion_messages_received_total{cluster=~\"$cluster\"}[5m]))",
+              "legendFormat": "msg/s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": { "mode": "palette-classic" }
+            }
+          },
+          "options": {
+            "reduceOptions": { "calcs": ["lastNotNull"] },
+            "textMode": "value_and_name"
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 }
+        },
+        {
+          "title": "Processing Buffer Size",
+          "type": "gauge",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "processing_buffer_size{cluster=~\"$cluster\"}",
+              "legendFormat": "Buffer"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 10000,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "value": null, "color": "green" },
+                  { "value": 5000, "color": "yellow" },
+                  { "value": 8000, "color": "red" }
+                ]
+              }
+            }
+          },
+          "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 }
+        },
+        {
+          "title": "Per-Device Metrics",
+          "type": "row",
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+          "collapsed": false
+        },
+        {
+          "title": "Frame Rate per Device",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "processing_frame_rate{cluster=~\"$cluster\", device_id=~\"$device\"}",
+              "legendFormat": "{{device_id}} ({{cluster}})"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "fps",
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "fillOpacity": 10,
+                "pointSize": 5,
+                "showPoints": "auto"
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 }
+        },
+        {
+          "title": "Ping Count per Device",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "processing_ping_count{cluster=~\"$cluster\", device_id=~\"$device\"}",
+              "legendFormat": "{{device_id}} ({{cluster}})"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "fillOpacity": 10
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 }
+        },
+        {
+          "title": "Device Last Seen",
+          "type": "table",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "processing_frame_rate{cluster=~\"$cluster\", device_id=~\"$device\"}",
+              "legendFormat": "{{device_id}}",
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Time" },
+                "properties": [{ "id": "displayName", "value": "Last Seen" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Value" },
+                "properties": [
+                  { "id": "displayName", "value": "Frame Rate" },
+                  { "id": "unit", "value": "fps" }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "sortBy": [{ "displayName": "Last Seen", "desc": true }]
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 }
+        },
+        {
+          "title": "Mean Intensity per Device",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "processing_mean_intensity{cluster=~\"$cluster\", device_id=~\"$device\"}",
+              "legendFormat": "{{device_id}} ({{cluster}})"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "fillOpacity": 10
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 }
+        },
+        {
+          "title": "Sonar Imagery & Telemetry",
+          "type": "row",
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+          "collapsed": false
+        },
+        {
+          "title": "Latest Frame - Sonar Pings Generated (per device)",
+          "description": "Rate of sonar pings generated per device, indicating the most recent frame activity for the selected device.",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "rate(sonar_pings_generated_total{cluster=~\"$cluster\", device_id=~\"$device\"}[1m])",
+              "legendFormat": "{{device_id}} pings/s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 50,
+                "barAlignment": 0
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 }
+        },
+        {
+          "title": "Latest Frame - Frames Assembled (per device)",
+          "description": "Rate of sonar frames assembled per device, representing the latest complete frame output.",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "rate(sonar_frames_assembled_total{cluster=~\"$cluster\", device_id=~\"$device\"}[1m])",
+              "legendFormat": "{{device_id}} frames/s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 50,
+                "barAlignment": 0
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 }
+        },
+        {
+          "title": "Ingestion & Processing",
+          "type": "row",
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 31 },
+          "collapsed": false
+        },
+        {
+          "title": "Ingestion Message Rates",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "rate(ingestion_messages_received_total{cluster=~\"$cluster\"}[5m])",
+              "legendFormat": "Received"
+            },
+            {
+              "expr": "rate(processing_frames_processed_total{cluster=~\"$cluster\"}[5m])",
+              "legendFormat": "Processed"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "fillOpacity": 20
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 }
+        },
+        {
+          "title": "Processing Latency (p95)",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum by (le, cluster) (rate(sonar_publish_latency_seconds_bucket{cluster=~\"$cluster\"}[5m])))",
+              "legendFormat": "Publish p95 ({{cluster}})"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le, cluster) (rate(processing_latency_seconds_bucket{cluster=~\"$cluster\"}[5m])))",
+              "legendFormat": "Processing p95 ({{cluster}})"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "smooth",
+                "fillOpacity": 10
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "value": null, "color": "green" },
+                  { "value": 0.3, "color": "yellow" },
+                  { "value": 0.5, "color": "red" }
+                ]
+              }
+            }
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 }
+        }
+      ],
+      "schemaVersion": 39,
+      "tags": ["nanot-sonar", "fleet", "sonar-imagery"],
+      "time": { "from": "now-1h", "to": "now" },
+      "title": "NanoT Sonar Fleet",
+      "uid": "nanot-sonar-fleet",
+      "version": 2
+    }

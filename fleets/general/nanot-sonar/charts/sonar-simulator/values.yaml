@@ -1,0 +1,28 @@
+simulator:
+  deviceCount: 4
+  pingRateHz: 10
+  sonarType: "fls"
+  beamCount: 64
+
+image:
+  repository: ghcr.io/georgidimitrov87/sonar-simulator
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: ghcr-pull-token
+
+mqtt:
+  brokerHost: mosquitto.nanot-sonar.svc.cluster.local
+  bufferSize: 1000
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+service:
+  port: 9090

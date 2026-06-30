@@ -1,0 +1,40 @@
+# Development tooling
+.kiro/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build artifacts
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+target/
+dist/
+build/
+*.egg-info/
+
+# Python
+.venv/
+venv/
+.hypothesis/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage/
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Container build cache
+.docker/

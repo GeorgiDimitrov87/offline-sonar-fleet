@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sonar-simulator
+description: NanoT Sonar Fleet simulator — configurable multi-device sonar telemetry generator
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

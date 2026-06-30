@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nanot-sonar-broker
+description: Eclipse Mosquitto MQTT broker for NanoT Sonar Fleet telemetry transport
+type: application
+version: 0.1.0
+appVersion: "2.0"

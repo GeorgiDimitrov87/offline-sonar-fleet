@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonar-processing
+  labels:
+    app: sonar-processing
+spec:
+  ports:
+  - port: {{ .Values.processing.metricsPort }}
+    protocol: TCP
+    targetPort: {{ .Values.processing.metricsPort }}
+    name: metrics
+  selector:
+    app: sonar-processing

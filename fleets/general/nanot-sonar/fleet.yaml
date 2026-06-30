@@ -1,0 +1,34 @@
+defaultNamespace: nanot-sonar
+
+helm:
+  releaseName: sonar-simulator
+  chart: charts/sonar-simulator
+  values:
+    simulator:
+      deviceCount: 4
+      pingRateHz: 10
+      sonarType: "fls"
+      beamCount: 64
+    mqtt:
+      brokerHost: mosquitto.nanot-sonar.svc.cluster.local
+      bufferSize: 1000
+
+targetCustomizations:
+- name: edge-high-density
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/density: "high"
+  helm:
+    values:
+      simulator:
+        deviceCount: 20
+        pingRateHz: 25
+- name: edge-low-power
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/density: "low"
+  helm:
+    values:
+      simulator:
+        deviceCount: 2
+        pingRateHz: 5

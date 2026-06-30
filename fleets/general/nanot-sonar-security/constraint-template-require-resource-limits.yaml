@@ -1,0 +1,55 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8srequireresourcelimits
+  labels:
+    gatekeeper.sh/system: "yes"
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRequireResourceLimits
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8srequireresourcelimits
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.containers[_]
+        not container.resources.limits
+        msg := sprintf("Container '%s' must define resources.limits (cpu and memory)", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.containers[_]
+        container.resources.limits
+        not container.resources.limits.cpu
+        msg := sprintf("Container '%s' must define resources.limits.cpu", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.containers[_]
+        container.resources.limits
+        not container.resources.limits.memory
+        msg := sprintf("Container '%s' must define resources.limits.memory", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.template.spec.containers[_]
+        not container.resources.limits
+        msg := sprintf("Container '%s' must define resources.limits (cpu and memory)", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.template.spec.containers[_]
+        container.resources.limits
+        not container.resources.limits.cpu
+        msg := sprintf("Container '%s' must define resources.limits.cpu", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.template.spec.containers[_]
+        container.resources.limits
+        not container.resources.limits.memory
+        msg := sprintf("Container '%s' must define resources.limits.memory", [container.name])
+      }

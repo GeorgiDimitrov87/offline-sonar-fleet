@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonar-simulator
+  labels:
+    app: sonar-simulator
+spec:
+  ports:
+  - port: {{ .Values.service.port }}
+    protocol: TCP
+    targetPort: {{ .Values.service.port }}
+    name: metrics
+  selector:
+    app: sonar-simulator

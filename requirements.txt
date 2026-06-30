@@ -1,0 +1,8 @@
+# Pinned runtime dependencies for NanoT Sonar Fleet services
+# Versions match development environment for reproducible builds
+protobuf==6.33.6
+paho-mqtt==2.1.0
+prometheus-client==0.25.0
+numpy==2.5.0
+httpx==0.28.1
+python-snappy==0.7.3

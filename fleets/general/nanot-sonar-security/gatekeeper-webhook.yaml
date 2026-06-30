@@ -1,0 +1,44 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: gatekeeper-validating-webhook-configuration
+  labels:
+    gatekeeper.sh/system: "yes"
+webhooks:
+- name: validation.gatekeeper.sh
+  admissionReviewVersions: ["v1", "v1beta1"]
+  clientConfig:
+    service:
+      name: gatekeeper-webhook-service
+      namespace: gatekeeper-system
+      path: /v1/admit
+  # Fail-closed: deny all admissions when Gatekeeper is unavailable (Requirement 12.4)
+  failurePolicy: Fail
+  matchPolicy: Exact
+  namespaceSelector:
+    matchExpressions:
+    - key: admission.gatekeeper.sh/ignore
+      operator: DoesNotExist
+  rules:
+  - apiGroups: ["*"]
+    apiVersions: ["*"]
+    operations: ["CREATE", "UPDATE"]
+    resources: ["pods", "deployments", "replicasets", "statefulsets", "daemonsets"]
+  sideEffects: None
+  timeoutSeconds: 10
+- name: check-ignore-label.gatekeeper.sh
+  admissionReviewVersions: ["v1", "v1beta1"]
+  clientConfig:
+    service:
+      name: gatekeeper-webhook-service
+      namespace: gatekeeper-system
+      path: /v1/admitlabel
+  failurePolicy: Fail
+  matchPolicy: Exact
+  rules:
+  - apiGroups: [""]
+    apiVersions: ["*"]
+    operations: ["CREATE", "UPDATE"]
+    resources: ["namespaces"]
+  sideEffects: None
+  timeoutSeconds: 10

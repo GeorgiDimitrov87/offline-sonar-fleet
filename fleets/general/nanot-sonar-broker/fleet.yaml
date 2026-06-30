@@ -1,0 +1,40 @@
+defaultNamespace: nanot-sonar
+
+helm:
+  releaseName: nanot-sonar-broker
+  chart: ./chart
+  values:
+    replicas: 1
+    persistence:
+      enabled: false
+
+targetCustomizations:
+- name: edge-persistent
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/broker-persistence: "true"
+  helm:
+    values:
+      persistence:
+        enabled: true
+        size: 2Gi
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+- name: edge-high-throughput
+  clusterSelector:
+    matchLabels:
+      nanot.sonar/density: "high"
+  helm:
+    values:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi

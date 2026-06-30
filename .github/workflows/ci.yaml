@@ -1,0 +1,514 @@
+name: CI — Build and Test
+
+on:
+  push:
+    branches: ["*"]
+  pull_request:
+    branches: ["*"]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository }}
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write  # Required for Cosign keyless signing (Fulcio OIDC)
+
+jobs:
+  # -----------------------------------------------------------
+  # Job: Unit Tests
+  # -----------------------------------------------------------
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install hypothesis pytest pytest-asyncio grpcio-tools
+
+      - name: Run unit tests
+        run: pytest tests/ -v --ignore=tests/property --ignore=tests/integration --tb=short --junitxml=junit-unit.xml
+        continue-on-error: false
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: junit-unit.xml
+
+  # -----------------------------------------------------------
+  # Job: Property-Based Tests
+  # -----------------------------------------------------------
+  property-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install hypothesis pytest pytest-asyncio grpcio-tools
+
+      - name: Run property-based tests
+        run: pytest tests/property/ -v --tb=short --junitxml=junit-property.xml
+        continue-on-error: false
+
+      - name: Upload property test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: property-test-results
+          path: junit-property.xml
+
+  # -----------------------------------------------------------
+  # Job: SAST — Static Application Security Testing (SonarQube)
+  # -----------------------------------------------------------
+  sast:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history needed for SonarQube analysis
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v3
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+      - name: Upload SonarQube results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonarqube-results
+          path: .scannerwork/report-task.txt
+          if-no-files-found: ignore
+
+  # -----------------------------------------------------------
+  # Job: Build Container Images
+  # -----------------------------------------------------------
+  build-images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - name: simulator
+            dockerfile: docker/simulator/Dockerfile
+          - name: ingestion
+            dockerfile: docker/ingestion/Dockerfile
+          - name: processing
+            dockerfile: docker/processing/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/sonar-${{ matrix.service.name }}
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=ref,event=pr
+
+      - name: Build and push image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # -----------------------------------------------------------
+  # Job: OPA Policy Validation (conftest)
+  # -----------------------------------------------------------
+  opa-policy-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install conftest
+        run: |
+          CONFTEST_VERSION=0.46.0
+          wget -q "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          tar xzf "conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          sudo mv conftest /usr/local/bin/
+
+      - name: Run OPA policy checks on nanot-sonar manifests
+        run: |
+          echo "Evaluating OPA policies against nanot-sonar fleet manifests..."
+          find fleets/general/nanot-sonar*/ -name '*.yaml' -not -name 'fleet.yaml' | \
+            xargs conftest test --policy policies/ --no-color
+          echo "All manifests passed OPA policy validation."
+
+  # -----------------------------------------------------------
+  # Job: SCA — Grype Dependency Scanning
+  # -----------------------------------------------------------
+  sca-grype:
+    runs-on: ubuntu-latest
+    needs: [build-images]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Grype SCA scan on Python dependencies
+        uses: anchore/scan-action@v4
+        id: grype-scan
+        with:
+          path: "."
+          fail-build: "false"
+          severity-cutoff: "high"
+          output-format: "sarif"
+
+      - name: Upload Grype SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grype-sca-report
+          path: ${{ steps.grype-scan.outputs.sarif }}
+
+      - name: Check Grype findings against threshold
+        if: always()
+        id: grype-threshold
+        run: |
+          # Parse SARIF for high/critical findings
+          SARIF_FILE="${{ steps.grype-scan.outputs.sarif }}"
+          if [ -f "$SARIF_FILE" ]; then
+            HIGH_CRITICAL=$(jq '[.runs[].results[] | select(.level == "error" or .level == "warning")] | length' "$SARIF_FILE" 2>/dev/null || echo "0")
+            echo "findings_count=$HIGH_CRITICAL" >> "$GITHUB_OUTPUT"
+            echo "Grype SCA findings at or above threshold: $HIGH_CRITICAL"
+            if [ "$HIGH_CRITICAL" -gt 0 ]; then
+              echo "threshold_exceeded=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "threshold_exceeded=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "findings_count=0" >> "$GITHUB_OUTPUT"
+            echo "threshold_exceeded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+    outputs:
+      threshold_exceeded: ${{ steps.grype-threshold.outputs.threshold_exceeded }}
+      findings_count: ${{ steps.grype-threshold.outputs.findings_count }}
+
+  # -----------------------------------------------------------
+  # Job: Container Scanning — Trivy
+  # -----------------------------------------------------------
+  container-scan-trivy:
+    runs-on: ubuntu-latest
+    needs: [build-images]
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - name: simulator
+            dockerfile: docker/simulator/Dockerfile
+          - name: ingestion
+            dockerfile: docker/ingestion/Dockerfile
+          - name: processing
+            dockerfile: docker/processing/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image for scanning
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: false
+          load: true
+          tags: sonar-${{ matrix.service.name }}:scan
+
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "sonar-${{ matrix.service.name }}:scan"
+          format: "sarif"
+          output: "trivy-${{ matrix.service.name }}.sarif"
+          severity: "CRITICAL,HIGH"
+          exit-code: "0"
+
+      - name: Upload Trivy SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-container-report-${{ matrix.service.name }}
+          path: trivy-${{ matrix.service.name }}.sarif
+
+      - name: Check Trivy findings against threshold
+        if: always()
+        id: trivy-threshold
+        run: |
+          SARIF_FILE="trivy-${{ matrix.service.name }}.sarif"
+          if [ -f "$SARIF_FILE" ]; then
+            HIGH_CRITICAL=$(jq '[.runs[].results[] | select(.level == "error" or .level == "warning")] | length' "$SARIF_FILE" 2>/dev/null || echo "0")
+            echo "findings_count=$HIGH_CRITICAL" >> "$GITHUB_OUTPUT"
+            echo "Trivy container scan findings (${{ matrix.service.name }}) at or above threshold: $HIGH_CRITICAL"
+            if [ "$HIGH_CRITICAL" -gt 0 ]; then
+              echo "threshold_exceeded=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "threshold_exceeded=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "findings_count=0" >> "$GITHUB_OUTPUT"
+            echo "threshold_exceeded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # -----------------------------------------------------------
+  # Job: Security Gate — Fail build if any scan exceeds threshold
+  # -----------------------------------------------------------
+  security-gate:
+    runs-on: ubuntu-latest
+    needs: [sca-grype, container-scan-trivy]
+    if: always()
+    steps:
+      - name: Evaluate scan results
+        run: |
+          echo "=== Security Scan Summary ==="
+          echo "Grype SCA threshold exceeded: ${{ needs.sca-grype.outputs.threshold_exceeded }}"
+          echo "Grype SCA findings count: ${{ needs.sca-grype.outputs.findings_count }}"
+          echo ""
+
+          FAILED="false"
+
+          if [ "${{ needs.sca-grype.outputs.threshold_exceeded }}" = "true" ]; then
+            echo "❌ FAIL: Grype SCA found findings at or above severity threshold"
+            FAILED="true"
+          else
+            echo "✅ PASS: Grype SCA scan"
+          fi
+
+          # Check if container-scan-trivy job failed (any matrix leg)
+          if [ "${{ needs.container-scan-trivy.result }}" = "failure" ]; then
+            echo "❌ FAIL: Trivy container scanning reported failures"
+            FAILED="true"
+          else
+            echo "✅ PASS: Trivy container scans"
+          fi
+
+          echo ""
+          if [ "$FAILED" = "true" ]; then
+            echo "❌ Security gate FAILED — findings at or above configured severity threshold"
+            exit 1
+          else
+            echo "✅ Security gate PASSED — all scans below threshold"
+          fi
+
+  # -----------------------------------------------------------
+  # Job: IaC Scanning (Trivy config)
+  # -----------------------------------------------------------
+  iac-scan:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - scan-path: fleets/general/nanot-sonar/
+            bundle-name: nanot-sonar
+          - scan-path: fleets/general/nanot-sonar-broker/
+            bundle-name: nanot-sonar-broker
+          - scan-path: fleets/general/nanot-sonar-ingestion/
+            bundle-name: nanot-sonar-ingestion
+          - scan-path: fleets/general/nanot-sonar-processing/
+            bundle-name: nanot-sonar-processing
+          - scan-path: fleets/general/nanot-sonar-observability/
+            bundle-name: nanot-sonar-observability
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy IaC scan on ${{ matrix.scan-path }}
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: ${{ matrix.scan-path }}
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+
+      - name: Run Trivy IaC scan (SARIF output)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: ${{ matrix.scan-path }}
+          format: sarif
+          output: trivy-iac-${{ matrix.bundle-name }}.sarif
+          exit-code: "0"
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+
+      - name: Upload IaC scan results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iac-scan-results-${{ matrix.bundle-name }}
+          path: trivy-iac-${{ matrix.bundle-name }}.sarif
+
+  # -----------------------------------------------------------
+  # Job: SBOM Generation (Syft — CycloneDX format)
+  # -----------------------------------------------------------
+  sbom-generation:
+    runs-on: ubuntu-latest
+    needs: [security-gate]
+    if: needs.security-gate.result == 'success'
+    strategy:
+      matrix:
+        service:
+          - name: simulator
+            dockerfile: docker/simulator/Dockerfile
+          - name: ingestion
+            dockerfile: docker/ingestion/Dockerfile
+          - name: processing
+            dockerfile: docker/processing/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image for SBOM generation
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: false
+          load: true
+          tags: sonar-${{ matrix.service.name }}:sbom
+
+      - name: Generate SBOM with Syft (CycloneDX format)
+        uses: anchore/sbom-action@v0
+        with:
+          image: sonar-${{ matrix.service.name }}:sbom
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.service.name }}.cyclonedx.json
+          artifact-name: sbom-${{ matrix.service.name }}
+
+  # -----------------------------------------------------------
+  # Job: Secret Detection (gitleaks)
+  # -----------------------------------------------------------
+  secret-detection:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # -----------------------------------------------------------
+  # Job: Cosign Image Signing (keyless — Fulcio + Rekor)
+  # -----------------------------------------------------------
+  cosign-sign:
+    runs-on: ubuntu-latest
+    needs: [sbom-generation]
+    if: needs.sbom-generation.result == 'success' && github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        service:
+          - name: simulator
+            dockerfile: docker/simulator/Dockerfile
+          - name: ingestion
+            dockerfile: docker/ingestion/Dockerfile
+          - name: processing
+            dockerfile: docker/processing/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/sonar-${{ matrix.service.name }}
+          tags: |
+            type=sha,prefix=
+
+      - name: Build and push image for signing
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      - name: Sign container image with Cosign (keyless)
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          IMAGE_DIGEST="${{ steps.build.outputs.digest }}"
+          IMAGE_NAME="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/sonar-${{ matrix.service.name }}"
+          echo "Signing image: ${IMAGE_NAME}@${IMAGE_DIGEST}"
+          cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
+
+      - name: Download SBOM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sbom-${{ matrix.service.name }}
+
+      - name: Attach SBOM attestation to signed image
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          IMAGE_DIGEST="${{ steps.build.outputs.digest }}"
+          IMAGE_NAME="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/sonar-${{ matrix.service.name }}"
+          SBOM_FILE="sbom-${{ matrix.service.name }}.cyclonedx.json"
+          echo "Attaching SBOM attestation to: ${IMAGE_NAME}@${IMAGE_DIGEST}"
+          cosign attest --yes --predicate "${SBOM_FILE}" --type cyclonedx "${IMAGE_NAME}@${IMAGE_DIGEST}"

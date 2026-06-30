@@ -1,0 +1,27 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8srequirenonroot
+  labels:
+    gatekeeper.sh/system: "yes"
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRequireNonRoot
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8srequirenonroot
+
+      violation[{"msg": msg}] {
+        spec := input.review.object.spec
+        not spec.securityContext.runAsNonRoot == true
+        msg := sprintf("Pod '%s' must set spec.securityContext.runAsNonRoot to true", [input.review.object.metadata.name])
+      }
+
+      violation[{"msg": msg}] {
+        spec := input.review.object.spec.template.spec
+        not spec.securityContext.runAsNonRoot == true
+        msg := sprintf("Deployment '%s' must set spec.template.spec.securityContext.runAsNonRoot to true", [input.review.object.metadata.name])
+      }

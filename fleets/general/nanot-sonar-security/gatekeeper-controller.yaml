@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: gatekeeper-controller
+    control-plane: controller-manager
+    gatekeeper.sh/system: "yes"
+  name: gatekeeper-controller-manager
+  namespace: gatekeeper-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gatekeeper-controller
+      control-plane: controller-manager
+  template:
+    metadata:
+      labels:
+        app: gatekeeper-controller
+        control-plane: controller-manager
+        gatekeeper.sh/system: "yes"
+    spec:
+      serviceAccountName: gatekeeper-admin
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+      - name: manager
+        image: openpolicyagent/gatekeeper:v3.15.1
+        args:
+        - --port=8443
+        - --logtostderr
+        - --exempt-namespace=gatekeeper-system
+        - --operation=webhook
+        - --operation=mutation-webhook
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        ports:
+        - containerPort: 8443
+          name: webhook-server
+          protocol: TCP
+        - containerPort: 8888
+          name: metrics
+          protocol: TCP
+        - containerPort: 9090
+          name: healthz
+          protocol: TCP
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 9090
+          initialDelaySeconds: 15
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 9090
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        volumeMounts:
+        - name: cert
+          mountPath: /certs
+          readOnly: true
+      volumes:
+      - name: cert
+        secret:
+          secretName: gatekeeper-webhook-server-cert
+          defaultMode: 420
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gatekeeper-webhook-service
+  namespace: gatekeeper-system
+  labels:
+    gatekeeper.sh/system: "yes"
+spec:
+  selector:
+    app: gatekeeper-controller
+    control-plane: controller-manager
+  ports:
+  - port: 443
+    targetPort: 8443
+    protocol: TCP
+    name: https

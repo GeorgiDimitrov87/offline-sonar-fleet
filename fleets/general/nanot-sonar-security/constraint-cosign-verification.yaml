@@ -1,0 +1,31 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sCosignVerification
+metadata:
+  name: require-cosign-signature
+  labels:
+    gatekeeper.sh/system: "yes"
+  annotations:
+    description: >-
+      Requires all container images in the nanot-sonar namespace to have
+      valid Cosign signatures. Images without signatures are rejected at
+      admission time. If Gatekeeper is unavailable, all admissions are blocked
+      (failurePolicy: Fail on the webhook).
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Pod"]
+    - apiGroups: ["apps"]
+      kinds: ["Deployment", "ReplicaSet", "StatefulSet", "DaemonSet"]
+    namespaces:
+    - nanot-sonar
+  parameters:
+    # PEM-encoded public key for Cosign verification.
+    # Replace with your actual Cosign public key or leave empty for keyless (Fulcio/Rekor).
+    cosignPublicKey: ""
+    # System images exempt from signature verification (e.g., kube-system components).
+    # Project images (ghcr.io/<org>/sonar-*) must always be signed.
+    exemptImages:
+    - "registry.k8s.io/**"
+    - "docker.io/library/**"

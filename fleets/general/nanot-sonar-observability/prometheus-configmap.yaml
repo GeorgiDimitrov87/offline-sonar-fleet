@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  labels:
+    app: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    alerting:
+      alertmanagers:
+      - static_configs:
+        - targets:
+          - alertmanager.nanot-sonar.svc.cluster.local:9093
+
+    remote_write:
+    - url: http://victoriametrics.nanot-sonar.svc.cluster.local:8428/api/v1/write
+
+    rule_files:
+    - /etc/prometheus/rules/*.yaml
+
+    scrape_configs:
+    - job_name: sonar-simulator
+      static_configs:
+      - targets:
+        - sonar-simulator.nanot-sonar.svc.cluster.local:9090
+
+    - job_name: sonar-ingestion
+      static_configs:
+      - targets:
+        - sonar-ingestion.nanot-sonar.svc.cluster.local:9091
+
+    - job_name: sonar-processing
+      static_configs:
+      - targets:
+        - sonar-processing.nanot-sonar.svc.cluster.local:9092
+
+  alert-rules.yaml: |
+    groups:
+    - name: sonar-alerts
+      rules:
+      - alert: FrameRateBelowThreshold
+        expr: processing_frame_rate < 1.0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Frame rate below threshold for device {{ $labels.device_id }}"
+          description: "Device {{ $labels.device_id }} frame rate is {{ $value }} fps, below the threshold of 1.0 fps for more than 2 minutes."

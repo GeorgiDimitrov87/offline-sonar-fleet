@@ -1,0 +1,41 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sdisallowprivileged
+  labels:
+    gatekeeper.sh/system: "yes"
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sDisallowPrivileged
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8sdisallowprivileged
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.containers[_]
+        not container.securityContext
+        msg := sprintf("Container '%s' is missing securityContext (must set allowPrivilegeEscalation: false)", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.containers[_]
+        container.securityContext
+        not container.securityContext.allowPrivilegeEscalation == false
+        msg := sprintf("Container '%s' must set securityContext.allowPrivilegeEscalation to false", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.template.spec.containers[_]
+        not container.securityContext
+        msg := sprintf("Container '%s' is missing securityContext (must set allowPrivilegeEscalation: false)", [container.name])
+      }
+
+      violation[{"msg": msg}] {
+        container := input.review.object.spec.template.spec.containers[_]
+        container.securityContext
+        not container.securityContext.allowPrivilegeEscalation == false
+        msg := sprintf("Container '%s' must set securityContext.allowPrivilegeEscalation to false", [container.name])
+      }

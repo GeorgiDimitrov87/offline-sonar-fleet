@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: sonar-simulator
+  name: sonar-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sonar-simulator
+  template:
+    metadata:
+      labels:
+        app: sonar-simulator
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+      - name: simulator
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        env:
+        - name: DEVICE_COUNT
+          value: "{{ .Values.simulator.deviceCount }}"
+        - name: PING_RATE_HZ
+          value: "{{ .Values.simulator.pingRateHz }}"
+        - name: SONAR_TYPE
+          value: "{{ .Values.simulator.sonarType }}"
+        - name: BEAM_COUNT
+          value: "{{ .Values.simulator.beamCount }}"
+        - name: MQTT_BROKER_HOST
+          value: "{{ .Values.mqtt.brokerHost }}"
+        - name: MQTT_BUFFER_SIZE
+          value: "{{ .Values.mqtt.bufferSize }}"
+        - name: MQTT_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: mqtt-credentials
+              key: username
+        - name: MQTT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mqtt-credentials
+              key: password
+        ports:
+        - containerPort: {{ .Values.service.port }}
+          name: metrics
+          protocol: TCP
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: {{ .Values.service.port }}
+          initialDelaySeconds: 5
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: {{ .Values.service.port }}
+          initialDelaySeconds: 3
+          periodSeconds: 10

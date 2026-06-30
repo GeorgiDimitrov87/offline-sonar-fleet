@@ -1,0 +1,15 @@
+kind: GitRepo
+apiVersion: fleet.cattle.io/v1alpha1
+metadata:
+  name: nanot-sonar-fleet
+  namespace: fleet-local
+spec:
+  repo: https://github.com/GeorgiDimitrov87/offline-sonar-fleet.git
+  branch: main
+  paths:
+  - fleets/general/nanot-sonar/
+  - fleets/general/nanot-sonar-ingestion/
+  - fleets/general/nanot-sonar-broker/
+  - fleets/general/nanot-sonar-observability/
+  - fleets/general/nanot-sonar-processing/
+  - fleets/general/nanot-sonar-security/

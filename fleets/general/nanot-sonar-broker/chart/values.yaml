@@ -1,0 +1,42 @@
+# NanoT Sonar Broker - Helm values
+# Per-cluster overrides can be set via Fleet targetCustomizations
+
+image:
+  repository: eclipse-mosquitto
+  tag: "2.0"
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+persistence:
+  enabled: false
+  # When enabled, uses a PVC for MQTT message persistence
+  storageClass: ""
+  size: 1Gi
+
+mqtt:
+  port: 1883
+  allowAnonymous: false
+  logTypes:
+    - error
+    - warning
+    - notice
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1883
+  fsGroup: 1883
+
+containerSecurityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
